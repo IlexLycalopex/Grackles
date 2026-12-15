@@ -5,7 +5,7 @@ import { requireWrite } from '../../../../lib/workspace';
 import { isSealed, loadContributors, loadSeasons, loadSelection } from '../../../../lib/listening-party';
 import ConfirmDelete from '../../../../components/ConfirmDelete.astro';
 import { readSelection } from '../../../../lib/records/selection';
-import { fillArtwork } from '../../../../lib/artwork';
+import { fillArtwork, findArtwork } from '../../../../lib/artwork';
 import { NOTHING_DELETED, describeDeleteError, describeWriteError } from '../../../../lib/records/save';
 
 export const prerender = false;
@@ -45,11 +45,16 @@ if (Astro.request.method === 'POST') {
   submitted = await Astro.request.formData();
 
   if (submitted.get('intent') === 'reveal') {
-    // The one-press way from picked-and-hidden to played. Only the status
-    // changes; the album and artist were checked when they were saved.
+    // The one-press way from picked-and-hidden to played. The album and artist
+    // were checked when they were saved. The cover is looked up here if it is
+    // missing, because a week filled in outside the form never had one found.
+    const artwork_url =
+      pick.artworkUrl ||
+      ((await findArtwork({ album: pick.album, artist: pick.artist, wikipedia: pick.links.wikipedia })) ?? '');
+
     const { error: revealError } = await supabase
       .from('lp_selections')
-      .update({ status: 'completed' })
+      .update({ status: 'completed', artwork_url })
       .eq('id', pick.id);
 
     if (revealError) {
