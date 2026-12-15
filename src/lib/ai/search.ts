@@ -77,6 +77,11 @@ export interface Source {
    * and supabase/tests/search-columns.sh checks every name against the table.
    */
   hrefNeeds?: readonly string[];
+  /**
+   * A condition every search of this source carries, whatever the plan says.
+   * The albums use it to leave out picks made ahead and not yet revealed.
+   */
+  always?: { column: string; value: string };
   /** Where a row lives, given the project's slug. */
   href: (row: Record<string, unknown>, slug: string) => string;
 }
@@ -195,7 +200,8 @@ export const SOURCES: Source[] = [
     app: 'listening-party',
     table: 'lp_selections',
     label: 'albums',
-    what: 'Albums picked, one a week.',
+    what: 'Albums picked, one a week. Only weeks already played; picks still to come are not searchable.',
+    always: { column: 'status', value: 'completed' },
     title: 'album',
     subtitle: 'artist',
     fields: [
@@ -203,7 +209,6 @@ export const SOURCES: Source[] = [
       { column: 'artist', type: 'text', what: 'The artist.' },
       { column: 'week', type: 'number', what: 'Which week of the season.' },
       { column: 'year_slot', type: 'number', what: 'The year the pick belongs to.' },
-      { column: 'status', type: 'text', what: 'Where the pick has got to — upcoming, completed.' },
       { column: 'notes', type: 'text', what: 'What the person who picked it said about it.' },
     ],
     href: (row, slug) => `/lp/${slug}/pick/${row.id}`,
@@ -513,6 +518,8 @@ export async function runPlan(
     .from(source.table as 'rl_books')
     .select(`${[...columns].join(', ')}, workspaces!inner(name, slug, app)`)
     .limit(plan.limit);
+
+  if (source.always) query = query.eq(source.always.column, source.always.value as never);
 
   for (const f of plan.filters) {
     switch (f.op) {

@@ -2,7 +2,7 @@
 import LpLayout from '../../../../layouts/LpLayout.astro';
 import SelectionFields from '../../../../components/lp/SelectionFields.astro';
 import { requireWrite } from '../../../../lib/workspace';
-import { loadContributors, loadSeasons, loadSelection } from '../../../../lib/listening-party';
+import { isSealed, loadContributors, loadSeasons, loadSelection } from '../../../../lib/listening-party';
 import ConfirmDelete from '../../../../components/ConfirmDelete.astro';
 import { readSelection } from '../../../../lib/records/selection';
 import { fillArtwork } from '../../../../lib/artwork';
@@ -33,6 +33,10 @@ if (!pick) return new Response('Not found', { status: 404 });
 
 const base = `/lp/${workspace.slug}`;
 const confirmingDelete = Astro.url.searchParams.get('delete') === '1';
+// A week picked ahead opens closed, so following a name from "Picking this
+// week" cannot show anyone the album by accident. ?open=1 is the deliberate
+// way in, for whoever picked it.
+const opened = Astro.url.searchParams.get('open') === '1';
 
 let error: string | null = null;
 let submitted: FormData | null = null;
@@ -40,7 +44,21 @@ let submitted: FormData | null = null;
 if (Astro.request.method === 'POST') {
   submitted = await Astro.request.formData();
 
-  if (submitted.get('intent') === 'delete') {
+  if (submitted.get('intent') === 'reveal') {
+    // The one-press way from picked-and-hidden to played. Only the status
+    // changes; the album and artist were checked when they were saved.
+    const { error: revealError } = await supabase
+      .from('lp_selections')
+      .update({ status: 'completed' })
+      .eq('id', pick.id);
+
+    if (revealError) {
+      error = describeWriteError(revealError, 'lp_selections reveal');
+      submitted = null;
+    } else {
+      return Astro.redirect(`${base}/${pick.seasonSlug}#now-playing`);
+    }
+  } else if (submitted.get('intent') === 'delete') {
     const { data: removed, error: deleteError } = await supabase
       .from('lp_selections')
       .delete()
@@ -91,6 +109,9 @@ if (Astro.request.method === 'POST') {
   // form itself keeps showing the rejected submission — see `submitted`.
   pick = (await loadSelection(supabase, pick.id)) ?? pick;
 }
+
+// Read after any POST, so a failed save of an open pick stays open.
+const sealed = isSealed(pick) && !opened && submitted === null;
 ---
 
 <LpLayout
@@ -124,7 +145,7 @@ if (Astro.request.method === 'POST') {
           <ConfirmDelete
             prefix="pick-form"
             title={
-              pick.album
+              pick.album && !isSealed(pick)
                 ? `Week ${pick.week} — ${pick.album} by ${pick.artist}`
                 : `Week ${pick.week} — ${pick.contributor.name}'s unfilled pick`
             }
@@ -132,6 +153,22 @@ if (Astro.request.method === 'POST') {
             cancelHref={`${base}/pick/${pick.id}`}
             buttonLabel={`Delete week ${pick.week}`}
           />
+        ) : sealed ? (
+          <div class="pick-sealed">
+            <p class="pick-sealed__title">Picked and hidden</p>
+            <p class="pick-sealed__body">
+              {pick.contributor.name} has chosen the album for week {pick.week}. It stays out of sight until
+              it is revealed.
+            </p>
+            <div class="pick-form__actions">
+              <form method="POST">
+                <input type="hidden" name="intent" value="reveal" />
+                <button class="pick-form__submit" type="submit">Reveal it now</button>
+              </form>
+              <a class="pick-form__cancel" href={`${base}/pick/${pick.id}?open=1`}>Open it to change it</a>
+              <a class="pick-form__cancel" href={`${base}/${pick.seasonSlug}`}>Back</a>
+            </div>
+          </div>
         ) : (
           <form method="POST" class="pick-form">
             <SelectionFields

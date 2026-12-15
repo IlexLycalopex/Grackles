@@ -622,6 +622,34 @@ img { display: block; max-width: 100%; }
 }
 
 .album-card--upcoming.album-card--due { opacity: 1; }
+.album-card__state {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  margin-top: 2px;
+}
+.album-card__state--sealed { color: var(--accent); }
+.album-card--sealed .album-card__artwork-placeholder { color: var(--accent); }
+.pick-sealed {
+  max-width: 560px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  margin: 8px 0 32px;
+}
+.pick-sealed__title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.pick-sealed__body { color: var(--text-muted); margin-bottom: 20px; line-height: 1.6; }
+.pick-sealed form { display: inline; }
+.picking__state { font-size: 0.72rem; font-weight: 400; color: var(--text-muted); }
 .album-card--due .album-card__week { top: 30px; }
 .album-card__flag {
   position: absolute;

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countWeeks,
+  isSealed,
   groupByYear,
   nowPlaying,
   nowPlayingWeek,
@@ -115,4 +116,13 @@ test('a shared week names everyone in it, and the end of a season names no one',
   assert.deepEqual(thisWeek.map(s => s.contributor.slug), ['chris']);
   assert.deepEqual(nextWeek.map(s => s.contributor.slug).sort(), ['chris', 'jamie', 'nick']);
   assert.deepEqual(pickingOrder(ordinary), { thisWeek: [], nextWeek: [] });
+});
+
+// ── picked ahead, kept hidden ─────────────────────────────────────────
+
+test('an upcoming week with an album chosen is sealed; an empty one and a played one are not', () => {
+  const ahead = { ...pick(10, 1993, 'jamie', 'upcoming'), album: 'Siamese Dream', artist: 'The Smashing Pumpkins' };
+  assert.equal(isSealed(ahead), true);
+  assert.equal(isSealed({ ...pick(11, 1993, 'nick', 'upcoming'), album: '', artist: '' }), false);
+  assert.equal(isSealed({ ...ahead, status: 'completed' }), false);
 });

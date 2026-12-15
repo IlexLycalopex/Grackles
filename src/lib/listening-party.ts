@@ -279,6 +279,15 @@ export function secondChances(selections: Selection[]): Set<string> {
 }
 
 /**
+ * An upcoming week with its album already chosen: picked ahead and kept
+ * hidden until it is revealed by marking it completed. Nothing that renders an
+ * upcoming pick should print its album, artist or notes.
+ */
+export function isSealed(s: Selection): boolean {
+  return s.status === 'upcoming' && Boolean(s.album.trim() || s.artist.trim());
+}
+
+/**
  * Who is picking this week and next: the picks still to come in the earliest
  * week that has any, and in the week after that. A shared week gives more
  * than one name.

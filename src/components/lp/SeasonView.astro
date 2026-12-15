@@ -1,7 +1,7 @@
 ---
 import AlbumCard from './AlbumCard.astro';
 import ProgressBar from './ProgressBar.astro';
-import { countWeeks, groupByYear, nowPlayingWeek, pickingOrder, secondChances } from '../../lib/listening-party';
+import { countWeeks, groupByYear, isSealed, nowPlayingWeek, pickingOrder, secondChances } from '../../lib/listening-party';
 import type { Selection } from '../../lib/listening-party';
 import type { Contributor, SeasonWithPicks } from '../../lib/listening-party';
 import type { ResolvedWorkspace } from '../../lib/workspace';
@@ -140,6 +140,7 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
                   ) : (
                     p.contributor.name
                   )}
+                  <span class="picking__state">{isSealed(p) ? 'picked, hidden' : 'not picked yet'}</span>
                 </li>
               ))}
             </ul>
