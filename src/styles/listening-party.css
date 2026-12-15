@@ -621,6 +621,42 @@ img { display: block; max-width: 100%; }
   margin-top: 2px;
 }
 
+.album-card--upcoming.album-card--due { opacity: 1; }
+.album-card--due .album-card__week { top: 30px; }
+.album-card__flag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  background: var(--bg-hover);
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 4px 0;
+}
+
+/* ── Whose turn it is ───────────────────────────────────────────── */
+.picking { border-bottom: 1px solid var(--border); padding: 18px 0; }
+.picking__inner { display: flex; flex-wrap: wrap; gap: 16px 56px; }
+.picking__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.picking__week { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px; }
+.picking__who { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0; margin: 0; }
+.picking__who li { display: flex; align-items: center; gap: 7px; font-weight: 700; color: var(--text); }
+.picking__who a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.picking__dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
 /* ── Now playing card ───────────────────────────────────────────── */
 .album-card--now-playing {
   border-color: var(--accent);

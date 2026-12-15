@@ -5,6 +5,7 @@ import {
   groupByYear,
   nowPlaying,
   nowPlayingWeek,
+  pickingOrder,
   secondChances,
   type Selection,
 } from './listening-party.ts';
@@ -83,4 +84,35 @@ test('half of a shared week done is a completed week, not a remaining one', () =
 
 test('grouping by year is unchanged', () => {
   assert.deepEqual(groupByYear(ordinary).map(([y]) => y), [1990, 1991, 1992]);
+});
+
+// ── 2027: three pickers, three weeks a year, working backwards ───────
+
+const season2027 = [
+  pick(1, 1999, 'chris'), pick(2, 1999, 'nick'), pick(3, 1999, 'jamie'),
+  pick(4, 1998, 'jamie', 'upcoming'), pick(5, 1998, 'nick', 'upcoming'), pick(6, 1998, 'chris', 'upcoming'),
+  pick(52, 2027, 'chris', 'upcoming'), pick(52, 2027, 'jamie', 'upcoming'), pick(52, 2027, 'nick', 'upcoming'),
+];
+
+test('three weeks in a row for one year are not second chances', () => {
+  assert.equal(secondChances(season2027).size, 0);
+});
+
+test('a year that comes back after another year is a second chance', () => {
+  const back = pick(7, 1999, 'nick');
+  assert.deepEqual([...secondChances([...season2027, back])], [back.id]);
+});
+
+test('this week and next are the next two weeks still to come', () => {
+  const { thisWeek, nextWeek } = pickingOrder(season2027);
+  assert.deepEqual(thisWeek.map(s => s.contributor.slug), ['jamie']);
+  assert.deepEqual(nextWeek.map(s => s.contributor.slug), ['nick']);
+});
+
+test('a shared week names everyone in it, and the end of a season names no one', () => {
+  const lastTwo = season2027.filter(s => s.week >= 6);
+  const { thisWeek, nextWeek } = pickingOrder(lastTwo);
+  assert.deepEqual(thisWeek.map(s => s.contributor.slug), ['chris']);
+  assert.deepEqual(nextWeek.map(s => s.contributor.slug).sort(), ['chris', 'jamie', 'nick']);
+  assert.deepEqual(pickingOrder(ordinary), { thisWeek: [], nextWeek: [] });
 });

@@ -254,18 +254,40 @@ export function countWeeks(selections: Selection[]): { completed: number; upcomi
 }
 
 /**
- * Picks for a year the season had already given to an earlier week: the
- * second chance at an album that missed out first time. Compared by week, so
- * the original stays where it is and only the later pick is the second chance;
- * two picks on the same week for the same year are both firsts.
+ * Picks for a year the season had already moved on from: the second chance at
+ * an album that missed out first time.
+ *
+ * "Moved on" matters. 2027 gives each year three weeks in a row, one for each
+ * picker, and none of those is a second chance. A pick is one only when the
+ * year came round before and another year was played in between, as when the
+ * last week of 2026 goes back to 1990.
  */
 export function secondChances(selections: Selection[]): Set<string> {
-  const firstWeek = new Map<number, number>();
+  const ids = new Set<string>();
   for (const s of selections) {
-    const seen = firstWeek.get(s.yearSlot);
-    if (seen === undefined || s.week < seen) firstWeek.set(s.yearSlot, s.week);
+    const earlier = selections.filter(o => o.yearSlot === s.yearSlot && o.week < s.week);
+    if (earlier.length === 0) continue;
+    const last = Math.max(...earlier.map(o => o.week));
+    const movedOn = selections.some(
+      // Up to and including its own week: a shared last week that goes back to
+      // the year just played has still moved on, through its other pick.
+      o => o.week > last && o.week <= s.week && o.yearSlot !== s.yearSlot
+    );
+    if (movedOn) ids.add(s.id);
   }
-  return new Set(selections.filter(s => s.week > firstWeek.get(s.yearSlot)!).map(s => s.id));
+  return ids;
+}
+
+/**
+ * Who is picking this week and next: the picks still to come in the earliest
+ * week that has any, and in the week after that. A shared week gives more
+ * than one name.
+ */
+export function pickingOrder(selections: Selection[]): { thisWeek: Selection[]; nextWeek: Selection[] } {
+  const upcoming = selections.filter(s => s.status === 'upcoming');
+  const weeks = [...new Set(upcoming.map(s => s.week))].sort((a, b) => a - b);
+  const at = (w: number | undefined) => (w === undefined ? [] : upcoming.filter(s => s.week === w));
+  return { thisWeek: at(weeks[0]), nextWeek: at(weeks[1]) };
 }
 
 /** Completed picks grouped by the year they represent, oldest year first. */

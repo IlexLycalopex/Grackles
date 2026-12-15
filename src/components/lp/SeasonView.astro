@@ -1,7 +1,8 @@
 ---
 import AlbumCard from './AlbumCard.astro';
 import ProgressBar from './ProgressBar.astro';
-import { countWeeks, groupByYear, nowPlayingWeek, secondChances } from '../../lib/listening-party';
+import { countWeeks, groupByYear, nowPlayingWeek, pickingOrder, secondChances } from '../../lib/listening-party';
+import type { Selection } from '../../lib/listening-party';
 import type { Contributor, SeasonWithPicks } from '../../lib/listening-party';
 import type { ResolvedWorkspace } from '../../lib/workspace';
 
@@ -27,6 +28,22 @@ const weeks = countWeeks(season.selections);
 // section rather than beside the album that beat it first time.
 const chances = secondChances(season.selections);
 const firstTime = completed.filter(s => !chances.has(s.id));
+// Year sections in the order they were played, so a season that works
+// backwards from 1999 reads 1999 first.
+const firstWeek = (picks: Selection[]) => Math.min(...picks.map(p => p.week));
+const years = groupByYear(firstTime).sort(([, a], [, b]) => firstWeek(a) - firstWeek(b));
+
+// Who is up, and who is after them. The flags go on their cards too.
+const order = pickingOrder(season.selections);
+const flags = new Map<string, string>([
+  ...order.nextWeek.map(s => [s.id, 'Picking next week'] as [string, string]),
+  ...order.thisWeek.map(s => [s.id, 'Picking this week'] as [string, string]),
+]);
+const turns = [
+  { label: 'Picking this week', picks: order.thisWeek },
+  { label: 'Picking next week', picks: order.nextWeek },
+].filter(t => t.picks.length > 0);
+
 const secondTime = completed
   .filter(s => chances.has(s.id))
   .sort((a, b) => a.week - b.week || a.yearSlot - b.yearSlot);
@@ -105,6 +122,35 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
 <ProgressBar completed={weeks.completed} total={season.totalWeeks} />
 
 {
+  turns.length > 0 && (
+    <section class="picking" aria-label="Whose turn it is">
+      <div class="container picking__inner">
+        {turns.map(t => (
+          <div class="picking__turn">
+            <p class="picking__label">{t.label}</p>
+            <p class="picking__week">
+              Week {t.picks[0]!.week} &middot; {[...new Set(t.picks.map(p => p.yearSlot))].join(', ')}
+            </p>
+            <ul class="picking__who">
+              {t.picks.map(p => (
+                <li>
+                  <span class="picking__dot" style={`background:${p.contributor.color}`} />
+                  {editHref(p.id) ? (
+                    <a href={editHref(p.id)} title="Add the album">{p.contributor.name}</a>
+                  ) : (
+                    p.contributor.name
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+{
   workspace.canWrite && (
     <div class="container">
       <div class="record-actions">
@@ -131,7 +177,7 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
 <main class="seasons-grid">
   <div class="container">
     {
-      groupByYear(firstTime).map(([year, picks]) => (
+      years.map(([year, picks]) => (
         <section class="year-section">
           <h2 class="year-heading">{year}</h2>
           <div class="year-cards">
@@ -181,7 +227,7 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
           </h2>
           <div class="year-cards">
             {upcoming.map(pick => (
-              <AlbumCard pick={pick} editHref={editHref(pick.id)} />
+              <AlbumCard pick={pick} flag={flags.get(pick.id)} editHref={editHref(pick.id)} />
             ))}
           </div>
         </section>
