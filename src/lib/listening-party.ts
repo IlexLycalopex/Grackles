@@ -230,6 +230,44 @@ export function nowPlaying(selections: Selection[]): Selection | null {
   return completed.reduce((best, s) => (s.week > best.week ? s : best));
 }
 
+/**
+ * Every completed pick in the latest completed week. Usually one, but a week
+ * can be shared: the end-of-season second chances put two people on the same
+ * week, and both are playing.
+ */
+export function nowPlayingWeek(selections: Selection[]): Selection[] {
+  const current = nowPlaying(selections);
+  if (!current) return [];
+  return selections.filter(s => s.status === 'completed' && s.week === current.week);
+}
+
+/**
+ * Weeks rather than picks. The progress bar is "Week n of total", and a week
+ * two people share is still one week.
+ */
+export function countWeeks(selections: Selection[]): { completed: number; upcoming: number } {
+  const done = new Set(selections.filter(s => s.status === 'completed').map(s => s.week));
+  const todo = new Set(
+    selections.filter(s => s.status === 'upcoming' && !done.has(s.week)).map(s => s.week)
+  );
+  return { completed: done.size, upcoming: todo.size };
+}
+
+/**
+ * Picks for a year the season had already given to an earlier week: the
+ * second chance at an album that missed out first time. Compared by week, so
+ * the original stays where it is and only the later pick is the second chance;
+ * two picks on the same week for the same year are both firsts.
+ */
+export function secondChances(selections: Selection[]): Set<string> {
+  const firstWeek = new Map<number, number>();
+  for (const s of selections) {
+    const seen = firstWeek.get(s.yearSlot);
+    if (seen === undefined || s.week < seen) firstWeek.set(s.yearSlot, s.week);
+  }
+  return new Set(selections.filter(s => s.week > firstWeek.get(s.yearSlot)!).map(s => s.id));
+}
+
 /** Completed picks grouped by the year they represent, oldest year first. */
 export function groupByYear(selections: Selection[]): [number, Selection[]][] {
   const byYear = new Map<number, Selection[]>();

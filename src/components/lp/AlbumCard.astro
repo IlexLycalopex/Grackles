@@ -5,11 +5,18 @@ import type { Selection } from '../../lib/listening-party';
 interface Props {
   pick: Selection;
   isNowPlaying?: boolean;
+  /**
+   * Whether this card carries the #now-playing anchor. Defaults to
+   * isNowPlaying; a shared week has two playing cards and only one anchor.
+   */
+  anchor?: boolean;
+  /** The year this album is having its second chance at, if it is one. */
+  secondChanceFor?: number;
   /** Editors get a pencil on every card; everyone else gets none. */
   editHref?: string;
 }
 
-const { pick, isNowPlaying = false, editHref } = Astro.props;
+const { pick, isNowPlaying = false, anchor = isNowPlaying, secondChanceFor, editHref } = Astro.props;
 
 const isUpcoming = pick.status === 'upcoming';
 const hasNotes = !isUpcoming && Boolean(pick.notes.trim());
@@ -20,7 +27,7 @@ const modalId = `notes-${pick.id}`;
 
 <article
   class={`album-card${isUpcoming ? ' album-card--upcoming' : ''}${isNowPlaying ? ' album-card--now-playing' : ''}`}
-  id={isNowPlaying ? 'now-playing' : undefined}
+  id={anchor ? 'now-playing' : undefined}
   style={`--contrib-color: ${pick.contributor.color}`}
 >
   {isNowPlaying && <div class="album-card__np-badge">▶ NOW PLAYING</div>}
@@ -62,6 +69,9 @@ const modalId = `notes-${pick.id}`;
         <>
           <div class="album-card__title">{pick.album}</div>
           <div class="album-card__artist">{pick.artist}</div>
+          {secondChanceFor !== undefined && (
+            <div class="album-card__chance">Second chance for {secondChanceFor}</div>
+          )}
         </>
       )
     }

@@ -388,6 +388,8 @@ img { display: block; max-width: 100%; }
   justify-content: center;
   color: var(--text-faint);
 }
+.hero__right--shared { gap: 16px; }
+.hero__right--shared .hero__np-card { max-width: 220px; }
 .hero__np-body { padding: 16px; }
 .hero__np-contrib {
   display: flex;
@@ -608,6 +610,15 @@ img { display: block; max-width: 100%; }
   font-weight: 700;
   letter-spacing: 0.08em;
   color: rgba(255,255,255,0.7);
+}
+
+.album-card__chance {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-top: 2px;
 }
 
 /* ── Now playing card ───────────────────────────────────────────── */

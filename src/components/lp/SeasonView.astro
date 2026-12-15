@@ -1,7 +1,7 @@
 ---
 import AlbumCard from './AlbumCard.astro';
 import ProgressBar from './ProgressBar.astro';
-import { groupByYear, nowPlaying } from '../../lib/listening-party';
+import { countWeeks, groupByYear, nowPlayingWeek, secondChances } from '../../lib/listening-party';
 import type { Contributor, SeasonWithPicks } from '../../lib/listening-party';
 import type { ResolvedWorkspace } from '../../lib/workspace';
 
@@ -16,7 +16,20 @@ const base = `/lp/${workspace.slug}`;
 
 const completed = season.selections.filter(s => s.status === 'completed');
 const upcoming = season.selections.filter(s => s.status === 'upcoming');
-const current = nowPlaying(season.selections);
+// A week two people share (the end-of-season second chances) is one week on
+// the progress bar and two cards in the hero.
+const playingNow = nowPlayingWeek(season.selections);
+const current = playingNow[0] ?? null;
+const playingIds = new Set(playingNow.map(s => s.id));
+const weeks = countWeeks(season.selections);
+
+// A pick for a year the season already gave to an earlier week sits in its own
+// section rather than beside the album that beat it first time.
+const chances = secondChances(season.selections);
+const firstTime = completed.filter(s => !chances.has(s.id));
+const secondTime = completed
+  .filter(s => chances.has(s.id))
+  .sort((a, b) => a.week - b.week || a.yearSlot - b.yearSlot);
 
 // Only the people actually playing this season, in roster order.
 const playing = contributors.filter(c => season.selections.some(s => s.contributor.id === c.id));
@@ -55,7 +68,8 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
 
       {
         current && (
-          <div class="hero__right">
+          <div class={`hero__right${playingNow.length > 1 ? ' hero__right--shared' : ''}`}>
+            {playingNow.map(current => (
             <div class="hero__np-card">
               <div class="hero__np-badge">▶ Now Playing &mdash; Week {current.week}</div>
               <div class="hero__np-art">
@@ -80,6 +94,7 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
                 <div class="hero__np-artist">{current.artist}</div>
               </div>
             </div>
+            ))}
           </div>
         )
       }
@@ -87,7 +102,7 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
   </div>
 </header>
 
-<ProgressBar completed={completed.length} total={season.totalWeeks} />
+<ProgressBar completed={weeks.completed} total={season.totalWeeks} />
 
 {
   workspace.canWrite && (
@@ -116,12 +131,17 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
 <main class="seasons-grid">
   <div class="container">
     {
-      groupByYear(completed).map(([year, picks]) => (
+      groupByYear(firstTime).map(([year, picks]) => (
         <section class="year-section">
           <h2 class="year-heading">{year}</h2>
           <div class="year-cards">
             {picks.map(pick => (
-              <AlbumCard pick={pick} isNowPlaying={pick.id === current?.id} editHref={editHref(pick.id)} />
+              <AlbumCard
+                pick={pick}
+                isNowPlaying={playingIds.has(pick.id)}
+                anchor={pick.id === current?.id}
+                editHref={editHref(pick.id)}
+              />
             ))}
           </div>
         </section>
@@ -129,11 +149,35 @@ const editHref = (id: string) => (workspace.canWrite ? `${base}/pick/${id}` : un
     }
 
     {
+      secondTime.length > 0 && (
+        <section class="year-section">
+          <h2 class="year-heading">
+            Second chances
+            <span class="year-heading__count">the ones that missed out first time</span>
+          </h2>
+          <div class="year-cards">
+            {secondTime.map(pick => (
+              <AlbumCard
+                pick={pick}
+                isNowPlaying={playingIds.has(pick.id)}
+                anchor={pick.id === current?.id}
+                secondChanceFor={pick.yearSlot}
+                editHref={editHref(pick.id)}
+              />
+            ))}
+          </div>
+        </section>
+      )
+    }
+
+    {
       upcoming.length > 0 && (
         <section class="year-section upcoming-section">
           <h2 class="year-heading">
             Upcoming
-            <span class="year-heading__count">{upcoming.length} weeks remaining</span>
+            <span class="year-heading__count">
+              {weeks.upcoming} {weeks.upcoming === 1 ? 'week' : 'weeks'} remaining
+            </span>
           </h2>
           <div class="year-cards">
             {upcoming.map(pick => (
