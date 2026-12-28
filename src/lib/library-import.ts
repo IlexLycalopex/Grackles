@@ -1,4 +1,5 @@
 import { keyOf, looksLikeSameBook, workKey, type Identifiable } from './library.ts';
+import { authorSurname } from './title-match.ts';
 
 /**
  * Reading a file of books off a bookcase.
@@ -321,6 +322,59 @@ const toInt = (value: string | undefined): number | null => {
 };
 
 /**
+ * Finding a near-miss without asking every pair.
+ *
+ * `looksLikeSameBook` never matches across surnames, so only one author's books
+ * are ever worth comparing. Two thousand rows against two thousand books is
+ * four million comparisons the other way, on a request somebody is waiting for.
+ */
+class NearMisses<T extends Identifiable> {
+  private bySurname = new Map<string, T[]>();
+
+  constructor(books: T[] = []) {
+    for (const book of books) this.add(book);
+  }
+
+  add(book: T): void {
+    const surname = authorSurname(book.author);
+    if (!surname) return;
+    const shelf = this.bySurname.get(surname);
+    if (shelf) shelf.push(book);
+    else this.bySurname.set(surname, [book]);
+  }
+
+  find(book: Identifiable): T | undefined {
+    return this.bySurname.get(authorSurname(book.author))?.find(other => looksLikeSameBook(book, other));
+  }
+}
+
+/** A staged row, as much of one as finding its twin needs. */
+interface Staged extends Identifiable {
+  id: string;
+  position: number;
+  verdict: string;
+}
+
+/**
+ * For rows that nearly match an earlier row of their own file, which one.
+ *
+ * Worked out again at review rather than stored: `match_library_id` points at
+ * the library, and the other row is not in it yet.
+ */
+export function twinsInBatch<T extends Staged & { match_library_id: string | null }>(rows: T[]): Map<string, T> {
+  const out = new Map<string, T>();
+  const earlier = new NearMisses<T>();
+  for (const row of [...rows].sort((a, b) => a.position - b.position)) {
+    if (row.verdict === 'ambiguous' && !row.match_library_id) {
+      const twin = earlier.find(row);
+      if (twin) out.set(row.id, twin);
+    }
+    if (row.title && row.verdict !== 'duplicate_in_batch') earlier.add(row);
+  }
+  return out;
+}
+
+/**
  * Every row, with a verdict and a default decision.
  *
  * The order the verdicts are tested in is the order they are listed: a row with
@@ -330,6 +384,11 @@ const toInt = (value: string | undefined): number | null => {
 export function judge(rows: RawRow[], existing: ExistingEntry[]): Judged[] {
   const byKey = new Map(existing.map(e => [e.work_key, e]));
   const seen = new Map<string, number>();
+  const near = new NearMisses(existing);
+  // The same check against the file itself. Shelves two and three deep are
+  // photographed a layer at a time and the pictures overlap, so one book
+  // arrives twice with its subtitle legible in only one of them.
+  const nearInFile = new NearMisses<Identifiable>();
   const out: Judged[] = [];
 
   rows.forEach((row, i) => {
@@ -352,16 +411,20 @@ export function judge(rows: RawRow[], existing: ExistingEntry[]): Judged[] {
     } else {
       // Only now, because a near-miss against something already known is worth
       // less than the exact match it did not have.
-      const near = existing.find(e =>
-        looksLikeSameBook({ title, author, series_index: seriesIndex }, e)
-      );
-      if (near) {
+      const book = { title, author, series_index: seriesIndex };
+      const close = near.find(book);
+      if (close) {
         verdict = 'ambiguous';
-        match = near.id;
+        match = close.id;
+      } else if (nearInFile.find(book)) {
+        verdict = 'ambiguous';
       }
     }
 
-    if (title && verdict !== 'duplicate_in_batch') seen.set(key, i);
+    if (title && verdict !== 'duplicate_in_batch') {
+      seen.set(key, i);
+      nearInFile.add({ title, author, series_index: seriesIndex });
+    }
 
     out.push({
       position: i + 1,

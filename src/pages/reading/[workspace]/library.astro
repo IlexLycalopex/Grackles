@@ -4,7 +4,7 @@ import LibraryCard from '../../../components/rl/LibraryCard.astro';
 import LibraryFilter from '../../../components/rl/LibraryFilter.astro';
 import { resolveWorkspace } from '../../../lib/workspace';
 import {
-  currentYear, facetsOf, libraryStats, loadLibrary, loadYears,
+  facetsOf, libraryStats, loadLibrary, loadYears, openYears,
 } from '../../../lib/reading-list';
 import { describeWriteError } from '../../../lib/records/save';
 
@@ -13,9 +13,10 @@ export const prerender = false;
 /**
  * The library.
  *
- * Every book, read or not, owned or not — and the default view is the one
- * question a mostly-read library exists to answer: what is on the bookcase that
- * I have not read. Everything else is a narrowing of that.
+ * Every book, read or not, owned or not, as a wall of covers to choose from.
+ * It opens on everything owned with the unread first, because it is a bookcase
+ * and what somebody wants from one is the next book. Audiobooks have a shelf of
+ * their own.
  *
  * Readable by anyone who can read the project, because it is a reading record
  * like the year pages. The controls are only rendered to somebody who could act
@@ -30,6 +31,7 @@ if (!workspace) return new Response('Not found', { status: 404 });
 
 const base = `/reading/${workspace.slug}`;
 const years = await loadYears(supabase, workspace.id);
+const open = openYears(years);
 
 let error: string | null = null;
 let notice: string | null = null;
@@ -40,6 +42,7 @@ if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const intent = String(form.get('intent') ?? '');
   const entryId = String(form.get('entry_id') ?? '');
+  const [mark, markId] = String(form.get('mark') ?? '').split(':');
 
   /**
    * Bulk read state.
@@ -77,31 +80,46 @@ if (Astro.request.method === 'POST') {
     }
   }
 
-  if (entryId && (intent === 'mark-read' || intent === 'mark-unread')) {
+  if (markId && (mark === 'read' || mark === 'unread')) {
     // The override, not a fabricated reading. A book read in 2003 and never
     // logged has no year, no dates and no position, and inventing them would
     // break every count on the site to express something one column says
     // exactly.
     const { error: writeError } = await supabase
       .from('rl_library')
-      .update({ read_override: intent === 'mark-read' ? true : false })
-      .eq('id', entryId);
+      .update({ read_override: mark === 'read' })
+      .eq('workspace_id', workspace.id)
+      .eq('id', markId);
     if (writeError) error = describeWriteError(writeError, 'library read override');
   }
 
   if (entryId && intent === 'add-to-year') {
-    const year = currentYear(years);
+    const wanted = Number(form.get('year'));
+    const year = open.find(y => y.year === wanted);
     if (!year) {
-      error = 'There is no year to add this to yet.';
+      error = 'That year is not open to add to.';
     } else {
       const { data: entry } = await supabase
         .from('rl_library')
         .select('title, author, pages, year_published, publisher, genre, tags, isbn, cover_url, description, format, link_openlibrary')
+        .eq('workspace_id', workspace.id)
         .eq('id', entryId)
         .maybeSingle();
 
+      // Two presses, or two tabs, should not put one book on a year twice. A
+      // finished reading does not count: reading it again is a second reading.
+      const { data: waiting } = await supabase
+        .from('rl_books')
+        .select('id')
+        .eq('year_id', year.id)
+        .eq('library_id', entryId)
+        .or('coming_up.is.true,reading.is.true')
+        .limit(1);
+
       if (!entry) {
         error = 'That book could not be found.';
+      } else if (waiting?.length) {
+        error = `“${entry.title}” is already on ${year.year}.`;
       } else {
         // The next free position, read at the moment of writing. Two people
         // adding at once both see the same number and the second loses to the
@@ -146,8 +164,30 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const entries = await loadLibrary(supabase, workspace.id);
-const stats = libraryStats(entries);
+// The page asks for this itself when it can, so that choosing six books does not
+// throw somebody back to the top of the bookcase six times.
+if (Astro.request.method === 'POST' && Astro.request.headers.get('accept') === 'application/json') {
+  return Response.json({ error, notice }, { status: error ? 400 : 200 });
+}
+
+const rank = (e: { read: boolean; reading: boolean }) => (e.reading ? 1 : e.read ? 2 : 0);
+// Unread first. The sort is stable, so within each it is still by author.
+const entries = (await loadLibrary(supabase, workspace.id)).sort((a, b) => rank(a) - rank(b));
+const books = entries.filter(e => e.format !== 'audio');
+const audio = entries.length - books.length;
+const stats = libraryStats(books);
+
+// What is already waiting on an open year, so a cover can say so.
+const { data: waiting } = open.length
+  ? await supabase
+      .from('rl_books')
+      .select('library_id, year_id')
+      .in('year_id', open.map(y => y.id))
+      .or('coming_up.is.true,reading.is.true')
+  : { data: [] };
+const yearOf = new Map(open.map(y => [y.id, y.year]));
+const onYear = new Map((waiting ?? []).map(w => [w.library_id, yearOf.get(w.year_id) ?? null]));
+const addYear = workspace.canWrite ? open[0]?.year ?? null : null;
 
 const genres = facetsOf(entries, e => e.genre);
 const authors = facetsOf(entries, e => e.author);
@@ -174,7 +214,7 @@ if (added || confirmed) {
     <div class="page-header">
       <h1>Library</h1>
       <p class="subtitle">
-        {stats.total} book{stats.total === 1 ? '' : 's'}.
+        {stats.total} book{stats.total === 1 ? '' : 's'}{audio > 0 && ` and ${audio} audiobook${audio === 1 ? '' : 's'}`}.
         {stats.pile > 0 && (
           <>
             {' '}<strong>{stats.pile}</strong> on the shelf and unread
@@ -201,7 +241,8 @@ if (added || confirmed) {
         <LibraryFilter
           genres={genres}
           authors={authors}
-          counts={{ all: stats.total, read: stats.read, unread: stats.unread }}
+          shelves={{ books: books.length, audio }}
+          years={open.map(y => y.year)}
           canWrite={workspace.canWrite}
         />
 
@@ -220,9 +261,23 @@ if (added || confirmed) {
           </form>
         )}
 
-        <div class="lib-grid" id="lib-grid">
+        {workspace.canWrite && (
+          <>
+            <form method="POST" id="lib-add"><input type="hidden" name="intent" value="add-to-year" /></form>
+            <form method="POST" id="lib-mark"></form>
+            <p class="lib-said" id="lib-said" role="status" hidden></p>
+          </>
+        )}
+
+        <div class="lib-grid lib-grid--wall" id="lib-grid">
           {entries.map(entry => (
-            <LibraryCard entry={entry} base={base} canWrite={workspace.canWrite} />
+            <LibraryCard
+              entry={entry}
+              base={base}
+              canWrite={workspace.canWrite}
+              onYear={onYear.get(entry.id) ?? null}
+              addYear={addYear}
+            />
           ))}
         </div>
 
@@ -247,10 +302,12 @@ if (added || confirmed) {
     const wall = document.getElementById('lib-wall') as HTMLInputElement;
     const count = document.getElementById('lib-count');
     const empty = document.getElementById('lib-empty');
-    const segments = [...document.querySelectorAll<HTMLButtonElement>('.lib-segment')];
+    const segments = [...document.querySelectorAll<HTMLButtonElement>('[data-state]')];
+    const shelves = [...document.querySelectorAll<HTMLButtonElement>('[data-shelf]')];
     const selectAll = document.getElementById('lib-select-all') as HTMLInputElement | null;
 
-    let state = 'unread';
+    let state = 'all';
+    let shelf = 'books';
 
     // The same rule as matchesQuery() in lib/library.ts: every word has to
     // appear somewhere, so a second word narrows rather than widens.
@@ -260,18 +317,25 @@ if (added || confirmed) {
     function apply() {
       const words = fold(search.value).split(' ').filter(Boolean);
       let shown = 0;
+      const counts: Record<string, number> = { all: 0, unread: 0, read: 0 };
 
       for (const card of cards) {
         const isRead = card.dataset.read === 'true';
+        const okShelf = (card.dataset.format === 'audio') === (shelf === 'audio');
         const okState = state === 'all' || (state === 'read' ? isRead : !isRead);
         const okOwn = !ownership.value || card.dataset.ownership === ownership.value;
-        const okFormat = !format.value || card.dataset.format === format.value;
+        const okFormat = shelf === 'audio' || !format.value || card.dataset.format === format.value;
         const okGenre = !genre?.value || card.dataset.genre === genre.value;
         const okAuthor = !author?.value || card.dataset.author === author.value;
         const hay = fold(card.dataset.search ?? '');
         const okWords = words.every(word => hay.includes(word));
 
-        const visible = okState && okOwn && okFormat && okGenre && okAuthor && okWords;
+        const matches = okShelf && okOwn && okFormat && okGenre && okAuthor && okWords;
+        if (matches) {
+          counts.all!++;
+          counts[isRead ? 'read' : 'unread']!++;
+        }
+        const visible = matches && okState;
         card.hidden = !visible;
         if (visible) shown++;
         else {
@@ -282,18 +346,84 @@ if (added || confirmed) {
         }
       }
 
-      if (count) count.textContent = shown === cards.length ? '' : `${shown} of ${cards.length}`;
+      for (const segment of segments) {
+        segment.querySelector('span')!.textContent = String(counts[segment.dataset.state!] ?? 0);
+      }
+      if (count) count.textContent = `${shown} shown`;
       if (empty) empty.hidden = shown > 0;
       refreshBulk();
     }
 
+    /** One of a row of buttons, pressed. */
+    function choose(row: HTMLButtonElement[], chosen: HTMLButtonElement) {
+      for (const button of row) {
+        button.classList.toggle('is-active', button === chosen);
+        button.setAttribute('aria-pressed', String(button === chosen));
+      }
+    }
+
     for (const segment of segments) {
       segment.addEventListener('click', () => {
-        segments.forEach(s => s.classList.toggle('is-active', s === segment));
+        choose(segments, segment);
         state = segment.dataset.state ?? 'all';
         apply();
       });
     }
+
+    for (const button of shelves) {
+      button.addEventListener('click', () => {
+        choose(shelves, button);
+        shelf = button.dataset.shelf ?? 'books';
+        // Every audiobook is one format, so there is nothing to choose.
+        format.hidden = shelf === 'audio';
+        apply();
+      });
+    }
+
+    // The button names the year it will use, so nothing lands on the wrong one.
+    const year = document.getElementById('lib-year') as HTMLSelectElement | null;
+    const nameYear = () => {
+      if (!year) return;
+      for (const label of grid.querySelectorAll('[data-add-year]')) label.textContent = year.value;
+    };
+    year?.addEventListener('change', nameYear);
+    nameYear(); // a browser going Back restores the select and not the buttons
+
+    const adding = document.getElementById('lib-add') as HTMLFormElement | null;
+    const said = document.getElementById('lib-said');
+    const say = (text: string, bad: boolean) => {
+      if (!said) return;
+      said.textContent = text;
+      said.classList.toggle('lib-said--bad', bad);
+      said.hidden = false;
+    };
+
+    adding?.addEventListener('submit', async event => {
+      const button = event.submitter as HTMLButtonElement | null;
+      if (!button) return;
+      event.preventDefault();
+      const chosenYear = year?.value ?? '';
+      const body = new FormData(adding, button);
+      button.disabled = true;
+      try {
+        const response = await fetch(window.location.pathname, {
+          method: 'POST',
+          headers: { accept: 'application/json' },
+          body,
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result?.error ?? '');
+        const done = document.createElement('span');
+        done.className = 'lib-onyear';
+        done.textContent = `On ${chosenYear}`;
+        button.replaceWith(done);
+        say(result.notice ?? 'Added.', false);
+      } catch (cause) {
+        button.disabled = false;
+        const text = cause instanceof Error && !(cause instanceof SyntaxError || cause instanceof TypeError) ? cause.message : '';
+        say(text || 'That could not be added. Try again.', true);
+      }
+    });
 
     for (const control of [search, ownership, format, genre, author]) {
       control?.addEventListener('input', apply);
@@ -344,7 +474,15 @@ if (added || confirmed) {
       refreshBulk();
     });
 
-    wall?.addEventListener('change', () => grid.classList.toggle('lib-grid--wall', wall.checked));
+    // Which of the two views, remembered on this device. Storage can be refused,
+    // and then it is simply covers every time.
+    const setWall = () => grid.classList.toggle('lib-grid--wall', wall.checked);
+    try { wall.checked = localStorage.getItem('rl-library-view') !== 'list'; } catch {}
+    setWall();
+    wall.addEventListener('change', () => {
+      setWall();
+      try { localStorage.setItem('rl-library-view', wall.checked ? 'covers' : 'list'); } catch {}
+    });
 
     apply();
   }

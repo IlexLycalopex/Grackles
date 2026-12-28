@@ -557,6 +557,16 @@ Confirming sets `ownership` and attaches the photograph and **touches nothing
 else**: not the title, not the genre, not the read state, nothing anybody has
 edited. An import is allowed to say *this is on the bookcase*, and that is all.
 
+Rows are checked against each other as well as against the library. Shelves two
+and three deep are photographed a layer at a time, so one book arrives twice
+with its subtitle legible in only one picture; the later row is `ambiguous` and
+says which row it resembles. A row with no author is never matched on its title
+alone, so those are worth reading by eye.
+
+Every read here goes through `readAll()` in `lib/paged.ts`. PostgREST stops at a
+thousand rows without saying so, and a book the check cannot see is one it calls
+new.
+
 Applying is one transaction. If two rows turn out to be the same book, nothing
 at all is written and the review says which row — that is the two folds
 disagreeing, and it is better caught than half-applied.
@@ -589,12 +599,11 @@ one automatically, having just met it.
 
 Four surfaces, and the first three cost nothing.
 
-**The library page** puts read/unread first, as three segments rather than a
-facet in a panel, because in a library that is mostly read it is the only
-question anybody arrives with. Filtering is a pass over what the page already
-holds. A cover-wall toggle, because a wall is the only view of eight hundred
-books a person can actually scan — and a missing cover is the visible signal
-that enrichment failed on that row.
+**The library page** opens as a wall of covers, everything owned, unread first.
+Audiobooks are a shelf of their own, since nobody can take one down from the
+bookcase. A book with no cover shows its title instead, which is what an
+imported one looks like until it is filled in. Filtering is a pass over what
+the page already holds, and unticking Covers gives the list.
 
 **The picker** on `/reading/:workspace/book/new` is now the only way onto a
 year. Type three letters, see your own books, press one. Typing a title you
@@ -602,8 +611,9 @@ already own by hand joins that book rather than making a second copy, because
 the fold decides and not the form. A book you have read already says so on the
 row, so a re-read is a decision rather than a surprise.
 
-**Add to the year**, from the library, in one press — which is what the
-planning year has wanted since it was built.
+**Add to the year**, from the library, in one press. The year is chosen at the
+top, the plan first, and every button names the year it will use. The page stays
+where it is, so choosing six books is six presses.
 
 **Ask the archive** gained a `library` source. `read` being a real column is
 what reduces "which unread science fiction do I own" to one filter.

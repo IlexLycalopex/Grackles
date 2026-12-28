@@ -1382,6 +1382,7 @@ textarea.book-form__input { resize: vertical; line-height: 1.55; }
 .lib-card__cover { flex: none; width: 48px; height: 72px; border-radius: 3px; overflow: hidden; background: var(--bg); display: grid; place-items: center; }
 .lib-card__cover img { width: 100%; height: 100%; object-fit: cover; }
 .lib-card__blank { font-family: var(--display); font-size: 1.6rem; color: var(--text-faint); }
+.lib-card__plate { display: none; }
 .lib-card__body { flex: 1 1 auto; min-width: 0; }
 .lib-card__title { display: block; font-weight: 600; line-height: 1.35; }
 .lib-card__title:hover { color: var(--accent); }
@@ -1413,11 +1414,51 @@ textarea.book-form__input { resize: vertical; line-height: 1.55; }
 /* The cover wall. Not decoration: a wall is the only view of eight hundred
    books a person can actually scan, and a missing cover is the visible signal
    that enrichment failed on that row. */
-.lib-grid--wall { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px; }
+.lib-grid--wall { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 18px; }
+@media (max-width: 600px) { .lib-grid--wall { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 12px; } }
 .lib-grid--wall .lib-card { flex-direction: column; padding: 0; border: none; background: none; gap: 6px; }
 .lib-grid--wall .lib-card__cover { width: 100%; height: auto; aspect-ratio: 2 / 3; border: 1px solid var(--border); }
-.lib-grid--wall .lib-card__quick,
-.lib-grid--wall .lib-card__meta { display: none; }
+.lib-grid--wall .lib-card__initial,
+.lib-grid--wall .lib-quick--toggle,
+.lib-grid--wall .lib-card__meta > :not(.lib-state--unread, .lib-state--reading) { display: none; }
+.lib-grid--wall .lib-card__plate {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  line-height: 1.1;
+}
+.lib-grid--wall .lib-card__blank { display: grid; place-items: center; width: 100%; height: 100%; padding: 14px; text-align: center; background: var(--bg-card); }
+/* The button sits at the foot, so a row of them lines up under titles of
+   different lengths. */
+.lib-grid--wall .lib-card__body { flex: 1 0 auto; width: 100%; }
+.lib-grid--wall .lib-card__quick { width: 100%; }
+.lib-grid--wall .lib-quick--add,
+.lib-grid--wall .lib-onyear { width: 100%; min-height: 36px; font-size: 0.8rem; }
+.lib-onyear { display: grid; place-items: center; padding: 5px 10px; color: var(--accent-graphic); font-size: 0.74rem; font-weight: 600; white-space: nowrap; }
+
+.lib-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 14px; }
+.lib-bar .lib-segments { margin-bottom: 0; }
+.lib-target { display: flex; align-items: center; gap: 8px; margin-left: auto; color: var(--text-muted); font-size: 0.84rem; }
+/* Fixed, because the button that caused it is usually a long way down. */
+.lib-said {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  z-index: 7;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border: 1px solid var(--accent-graphic);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  font-size: 0.88rem;
+}
+.lib-said--bad { border-color: var(--accent); }
 .lib-grid--wall .lib-card__title { font-size: 0.8rem; }
 .lib-grid--wall .lib-card__author { font-size: 0.74rem; }
 

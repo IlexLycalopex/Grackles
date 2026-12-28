@@ -3,6 +3,7 @@ import { resolveWorkspace } from '../../../../lib/workspace';
 import { contentHash, judge, parseUpload, summarise, type ExistingEntry } from '../../../../lib/library-import';
 import type { Json } from '../../../../lib/database.types';
 import { json } from '../../../../lib/http';
+import { readAll } from '../../../../lib/paged';
 
 export const prerender = false;
 
@@ -56,16 +57,24 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
   }
 
   // Judging needs the library as it stands. Read whole rather than queried per
-  // row: several hundred rows against several hundred entries is one round trip
-  // either way, and the near-miss check has to see every entry to find one.
-  const { data: entries, error: entriesError } = await supabase
-    .from('rl_library')
-    .select('id, title, author, series_index, work_key')
-    .eq('workspace_id', workspace.id);
+  // row: the near-miss check has to see every entry to find one. All of it or
+  // nothing, because a book this cannot see is a book it would add again.
+  let entries: ExistingEntry[];
+  try {
+    entries = await readAll<ExistingEntry>((from, to) =>
+      supabase
+        .from('rl_library')
+        .select('id, title, author, series_index, work_key')
+        .eq('workspace_id', workspace.id)
+        .order('id')
+        .range(from, to)
+    );
+  } catch (cause) {
+    console.error('import: could not read the library', cause);
+    return json({ error: 'Could not read the library.' }, 500);
+  }
 
-  if (entriesError) return json({ error: 'Could not read the library.' }, 500);
-
-  const judged = judge(parsed.rows, (entries ?? []) as ExistingEntry[]);
+  const judged = judge(parsed.rows, entries);
 
   const { data: batch, error: batchError } = await supabase
     .from('rl_import_batches')

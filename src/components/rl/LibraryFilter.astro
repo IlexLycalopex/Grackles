@@ -2,9 +2,10 @@
 /**
  * Read, unread, all — and then everything else.
  *
- * Read state is three segments across the top rather than a facet in a panel,
- * because in a library that is mostly read it is the only question anybody
- * arrives with. Everything under it narrows what the segment already chose.
+ * Audiobooks are a shelf of their own rather than a format to filter by: they
+ * are not on the bookcase, and mixed in they pad it out with books nobody can
+ * take down. Read state is three segments because it is the question most
+ * people arrive with. Everything under them narrows what they chose.
  *
  * All of it filters what the page has already loaded. That is right while a
  * library is a few thousand entries and wrong past that; the matcher lives in
@@ -14,25 +15,49 @@
 interface Props {
   genres: string[];
   authors: string[];
-  counts: { all: number; read: number; unread: number };
+  shelves: { books: number; audio: number };
+  /** The years a book can be put on, the default first. */
+  years: number[];
   /** Only somebody who could act on a selection is offered one. */
   canWrite: boolean;
 }
 
-const { genres, authors, counts, canWrite } = Astro.props;
+const { genres, authors, shelves, years, canWrite } = Astro.props;
 ---
 
 <div class="lib-filter">
-  <div class="lib-segments" role="group" aria-label="Read state">
-    <button type="button" class="lib-segment is-active" data-state="unread">
-      Unread <span>{counts.unread}</span>
-    </button>
-    <button type="button" class="lib-segment" data-state="read">
-      Read <span>{counts.read}</span>
-    </button>
-    <button type="button" class="lib-segment" data-state="all">
-      All <span>{counts.all}</span>
-    </button>
+  <div class="lib-bar">
+    <div class="lib-segments" role="group" aria-label="Shelf">
+      <button type="button" class="lib-segment is-active" data-shelf="books" aria-pressed="true">
+        Books <span>{shelves.books}</span>
+      </button>
+      <button type="button" class="lib-segment" data-shelf="audio" aria-pressed="false">
+        Audiobooks <span>{shelves.audio}</span>
+      </button>
+    </div>
+
+    {/* Counted by the script, because each depends on the shelf and on every
+        filter below. */}
+    <div class="lib-segments" role="group" aria-label="Read state">
+      <button type="button" class="lib-segment is-active" data-state="all" aria-pressed="true">
+        All <span></span>
+      </button>
+      <button type="button" class="lib-segment" data-state="unread" aria-pressed="false">
+        Unread <span></span>
+      </button>
+      <button type="button" class="lib-segment" data-state="read" aria-pressed="false">
+        Read <span></span>
+      </button>
+    </div>
+
+    {canWrite && years.length > 0 && (
+      <label class="lib-target">
+        <span>Add to</span>
+        <select id="lib-year" name="year" form="lib-add" class="lib-select">
+          {years.map(y => <option value={y}>{y}</option>)}
+        </select>
+      </label>
+    )}
   </div>
 
   <div class="lib-controls">
@@ -54,9 +79,8 @@ const { genres, authors, counts, canWrite } = Astro.props;
     </select>
 
     <select id="lib-format" class="lib-select" aria-label="Format">
-      <option value="">Any format</option>
+      <option value="">Print and graphic</option>
       <option value="print">Print</option>
-      <option value="audio">Audio</option>
       <option value="graphic">Graphic</option>
     </select>
 
@@ -75,7 +99,7 @@ const { genres, authors, counts, canWrite } = Astro.props;
     )}
 
     <label class="lib-wall-toggle">
-      <input type="checkbox" id="lib-wall" />
+      <input type="checkbox" id="lib-wall" checked />
       <span>Covers</span>
     </label>
 

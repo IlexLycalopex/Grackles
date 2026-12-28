@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldFor, judge, parseUpload, summarise, type ExistingEntry } from './library-import.ts';
+import { fieldFor, judge, parseUpload, summarise, twinsInBatch, type ExistingEntry } from './library-import.ts';
 import { workKey } from './library.ts';
 
 const entry = (title: string, author: string, id = title): ExistingEntry => ({
@@ -143,6 +143,33 @@ test('a near-miss is ambiguous, and has no default decision', () => {
   assert.equal(judged!.verdict, 'ambiguous');
   assert.equal(judged!.decision, 'skip');
   assert.equal(judged!.match_library_id, 'The Trial');
+});
+
+/**
+ * Shelves two and three deep are photographed a layer at a time, so the same
+ * spine turns up in two pictures, read more fully in one than the other.
+ */
+test('a near-miss inside one file is ambiguous, and says which row', () => {
+  const { rows } = rowsOf(
+    'title,author,photo\nThe Dispossessed,Ursula K. Le Guin,front.jpg\nPiranesi,Susanna Clarke,front.jpg\nThe Dispossessed: An Ambiguous Utopia,Ursula Le Guin,back.jpg'
+  );
+  const judged = judge(rows, []);
+  assert.deepEqual(judged.map(j => j.verdict), ['new', 'new', 'ambiguous']);
+  assert.equal(judged[2]!.match_library_id, null);
+  assert.equal(judged[2]!.decision, 'skip');
+
+  const twins = twinsInBatch(judged.map(j => ({ ...j, id: String(j.position), series_index: j.values.series_index })));
+  assert.equal(twins.get('3')?.position, 1);
+  assert.equal(twins.size, 1);
+});
+
+test('a full shelf against a full library is quick', () => {
+  const file = ['title,author', ...Array.from({ length: 2000 }, (_, i) => `Book ${i}x,Writer Name${i % 700}`)].join('\n');
+  const library = Array.from({ length: 2000 }, (_, i) => entry(`Other ${i}x`, `Writer Name${i % 700}`));
+  const started = performance.now();
+  const judged = judge(rowsOf(file).rows, library);
+  assert.equal(judged.length, 2000);
+  assert.ok(performance.now() - started < 5000);
 });
 
 test('an exact match beats a near one', () => {

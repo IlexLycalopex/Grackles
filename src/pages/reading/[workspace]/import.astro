@@ -3,7 +3,8 @@ import RlLayout from '../../../layouts/RlLayout.astro';
 import ImportRow from '../../../components/rl/ImportRow.astro';
 import { requireWrite } from '../../../lib/workspace';
 import { loadYears } from '../../../lib/reading-list';
-import { VERDICTS, type Verdict } from '../../../lib/library-import';
+import { twinsInBatch, VERDICTS, type Verdict } from '../../../lib/library-import';
+import { chunks, readAll } from '../../../lib/paged';
 import { describeWriteError } from '../../../lib/records/save';
 
 export const prerender = false;
@@ -42,9 +43,14 @@ let error: string | null = null;
 
 if (Astro.request.method === 'POST' && batchId) {
   const form = await Astro.request.formData();
-  const intent = String(form.get('intent') ?? '');
+  // The last one, not the first. The review form carries a hidden "decide" for
+  // when it is submitted without a button, and it comes before the button that
+  // was pressed, so asking for the first turned every Apply into a Save.
+  const intent = String(form.getAll('intent').at(-1) ?? '');
 
-  if (intent === 'decide') {
+  // Applying saves first, so that what is on the screen is what gets written
+  // and a decision changed just before pressing Apply is not lost.
+  if (intent === 'decide' || intent === 'apply') {
     const decisions = form.getAll('decision').map(String);
     const ids = form.getAll('row_id').map(String);
     // One statement per distinct decision rather than one per row: a batch of
@@ -56,8 +62,10 @@ if (Astro.request.method === 'POST' && batchId) {
       byDecision.set(decision, [...(byDecision.get(decision) ?? []), id]);
     });
     const writes = await Promise.all([
-      ...[...byDecision].map(([decision, rowIds]) =>
-        supabase.from('rl_import_rows').update({ decision }).in('id', rowIds).eq('batch_id', batchId)
+      ...[...byDecision].flatMap(([decision, rowIds]) =>
+        chunks(rowIds).map(ids =>
+          supabase.from('rl_import_rows').update({ decision }).in('id', ids).eq('batch_id', batchId)
+        )
       ),
       // The read switch travels with the same form so one press settles both.
       supabase
@@ -72,10 +80,10 @@ if (Astro.request.method === 'POST' && batchId) {
     const batchSaved = (writes[writes.length - 1]?.data?.length ?? 0) > 0;
     if (failed) error = describeWriteError(failed, 'import decisions');
     else if (!batchSaved) error = 'Nothing was saved — you may no longer be able to change this project.';
-    else notice = 'Saved. Nothing has been written to the library yet.';
+    else if (intent === 'decide') notice = 'Saved. Nothing has been written to the library yet.';
   }
 
-  if (intent === 'apply') {
+  if (intent === 'apply' && !error) {
     const { data, error: rpcError } = await supabase.rpc('rl_apply_import', { p_batch: batchId });
     if (rpcError) {
       error =
@@ -104,26 +112,32 @@ const { data: batch } = batchId
       .maybeSingle()
   : { data: null };
 
-const { data: rows } = batch
-  ? await supabase
-      .from('rl_import_rows')
-      .select(
-        'id, position, title, author, verdict, decision, read_decision, series_index, pages, year_published, publisher, genre, isbn, format, source_photo, raw, match_library_id'
-      )
-      .eq('batch_id', batch.id)
-      .order('position')
-  : { data: null };
+const rows = batch
+  ? await readAll((from, to) =>
+      supabase
+        .from('rl_import_rows')
+        .select(
+          'id, position, title, author, verdict, decision, read_decision, series_index, pages, year_published, publisher, genre, isbn, format, source_photo, raw, match_library_id'
+        )
+        .eq('batch_id', batch.id)
+        .order('position')
+        .range(from, to)
+    )
+  : [];
 
 // What each matched entry says, so an ambiguous row can be shown against the
 // thing it might be rather than against an id.
-const matchIds = [...new Set((rows ?? []).map(r => r.match_library_id).filter((id): id is string => !!id))];
-const { data: matches } = matchIds.length
-  ? await supabase.from('rl_library').select('id, title, author, read, ownership').in('id', matchIds)
-  : { data: [] };
-const matchFor = new Map((matches ?? []).map(m => [m.id, m]));
+const matchIds = [...new Set(rows.map(r => r.match_library_id).filter((id): id is string => !!id))];
+const matches = await Promise.all(
+  chunks(matchIds).map(ids =>
+    supabase.from('rl_library').select('id, title, author, read, ownership').in('id', ids)
+  )
+);
+const matchFor = new Map(matches.flatMap(m => m.data ?? []).map(m => [m.id, m]));
+const twins = twinsInBatch(rows);
 
 const counts = Object.fromEntries(VERDICTS.map(v => [v, 0])) as Record<Verdict, number>;
-for (const row of rows ?? []) counts[row.verdict as Verdict]++;
+for (const row of rows) counts[row.verdict as Verdict]++;
 
 /**
  * Ambiguous first, and then in the order the file had them.
@@ -132,7 +146,7 @@ for (const row of rows ?? []) counts[row.verdict as Verdict]++;
  * reviewing eight hundred rows: the pile that needs a person is small and must
  * not be somewhere in the middle of the pile that does not.
  */
-const ordered = [...(rows ?? [])].sort((a, b) => {
+const ordered = [...rows].sort((a, b) => {
   const rank = (v: string) => (v === 'ambiguous' ? 0 : 1);
   return rank(a.verdict) - rank(b.verdict) || a.position - b.position;
 });
@@ -149,7 +163,7 @@ const recent = !batch
   : null;
 
 const VERDICT_NOTE: Record<Verdict, string> = {
-  ambiguous: 'Close to something already in the library, but not the same. These are the only rows that need you.',
+  ambiguous: 'Close to another book, but not the same. These are the only rows that need you.',
   new: 'Not in the library. These will be added.',
   known: 'Already in the library. Confirming marks the book as owned and attaches the photograph — it changes nothing else.',
   duplicate_in_batch: 'The same book appears earlier in this file — a second copy, or the same spine photographed twice.',
@@ -250,7 +264,8 @@ const VERDICT_NOTE: Record<Verdict, string> = {
         {counts.ambiguous > 0 && batch.status === 'review' && (
           <p class="import-note import-note--warn">
             {counts.ambiguous} row{counts.ambiguous === 1 ? ' is' : 's are'} close to
-            something already in the library without being the same. Nothing is
+            another book without being the same. Until you decide, they are left
+            out. Nothing is
             merged automatically — a wrong merge is a book that has quietly become
             a different book, and it is not recoverable. These are pinned to the top.
           </p>
@@ -288,6 +303,7 @@ const VERDICT_NOTE: Record<Verdict, string> = {
                 <ImportRow
                   row={row}
                   match={row.match_library_id ? matchFor.get(row.match_library_id) ?? null : null}
+                  twin={twins.get(row.id) ?? null}
                   note={VERDICT_NOTE[row.verdict as Verdict]}
                   frozen={batch.status !== 'review'}
                 />

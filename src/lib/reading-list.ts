@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './database.types';
 import { YEAR_STATUSES, type YearStatus } from './records/year';
+import { readAll } from './paged';
 
 /**
  * Data access for the Reading List.
@@ -185,6 +186,12 @@ export function currentYear(years: YearData[]): YearData | null {
     years[0] ??
     null
   );
+}
+
+/** The years a book can still be put on: the plan first, then the one under way. */
+export function openYears(years: YearData[]): YearData[] {
+  const open = years.filter(y => y.status !== 'complete');
+  return [...open.filter(y => y.status === 'planning'), ...open.filter(y => y.status !== 'planning')];
 }
 
 export async function loadAllBooks(
@@ -442,15 +449,21 @@ export async function loadLibrary(
   supabase: SupabaseClient<Database>,
   workspaceId: string
 ): Promise<LibraryEntry[]> {
-  const { data } = await supabase
-    .from('rl_library')
-    .select(LIBRARY_COLUMNS)
-    .eq('workspace_id', workspaceId)
-    .order('author')
-    .order('series_index', { nullsFirst: true })
-    .order('title');
+  const rows = await readAll<any>((from, to) =>
+    supabase
+      .from('rl_library')
+      .select(LIBRARY_COLUMNS)
+      .eq('workspace_id', workspaceId)
+      .order('author')
+      .order('series_index', { nullsFirst: true })
+      .order('title')
+      // Two books can tie on all three, and a tie across a page boundary is a
+      // book shown twice and another not at all.
+      .order('id')
+      .range(from, to)
+  );
 
-  return (data ?? []).map(toEntry);
+  return rows.map(toEntry);
 }
 
 export async function loadEntry(

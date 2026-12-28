@@ -44,11 +44,13 @@ interface Match {
 interface Props {
   row: Row;
   match: Match | null;
+  /** An earlier row of the same file this one nearly matches. */
+  twin: { position: number; title: string; author: string } | null;
   note: string;
   frozen: boolean;
 }
 
-const { row, match, note, frozen } = Astro.props;
+const { row, match, twin, note, frozen } = Astro.props;
 
 const RECOGNISED = new Set([
   'title', 'name', 'book', 'booktitle', 'author', 'authors', 'by', 'writer', 'creator',
@@ -99,7 +101,14 @@ const DECISIONS: Record<string, { value: string; label: string }[]> = {
   unreadable: [{ value: 'skip', label: 'Skip' }],
 };
 
-const options = DECISIONS[row.verdict] ?? DECISIONS.unreadable!;
+// Nothing to mark as owned when the other book is only another row of this file:
+// the same book is left out here and added there.
+const options = twin
+  ? [
+      { value: 'skip', label: `Same as row ${twin.position}: skip` },
+      { value: 'add', label: 'Different book: add it' },
+    ]
+  : DECISIONS[row.verdict] ?? DECISIONS.unreadable!;
 ---
 
 <tr class={`import-row import-row--${row.verdict}${frozen ? ' import-row--frozen' : ''}`}>
@@ -126,6 +135,12 @@ const options = DECISIONS[row.verdict] ?? DECISIONS.unreadable!;
         <span class="import-muted">
           {' · '}{match.read ? 'read' : 'unread'}{' · '}{match.ownership}
         </span>
+      </div>
+    )}
+    {twin && (
+      <div class="import-match">
+        row {twin.position}: <strong>{twin.title}</strong>
+        {twin.author && `, ${twin.author}`}
       </div>
     )}
     <div class="import-why">{note}</div>
